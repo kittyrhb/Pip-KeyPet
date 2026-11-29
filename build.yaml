@@ -1,0 +1,48 @@
+name: Build Pip firmware
+
+on:
+  workflow_dispatch:   # the "Run workflow" button on the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5   # the official ESP-IDF 5.5 image: the whole job runs inside it
+    steps:
+      - uses: actions/checkout@v4
+
+      # step 1: build with the log kept; on a failure it prints the error lines and the end of the log
+      - name: Build firmware
+        shell: bash
+        run: |
+          echo "workflow version 4"
+          . "$IDF_PATH/export.sh" > /dev/null 2>&1
+
+          # The component manager inside the ESP-IDF 5.5 image is too old for LVGL's manifest (MissingKconfigError:
+          # LV_USE_FREETYPE). Newer versions (2.4.3 and up) solve it; the update stays in the container for step 2.
+          python -m pip install --quiet "idf-component-manager~=2.5"
+          python -m pip show idf-component-manager | grep -i "^version"
+
+          cd firmware
+          if ! KEYPET_PUBLIC=1 idf.py -B build-release build > /tmp/build.log 2>&1; then
+            echo "=== ERROR LINES ==="
+            grep -n -i -E "error|failed|fatal|not found" /tmp/build.log | head -40 || true
+            echo "=== END OF LOG ==="
+            tail -n 40 /tmp/build.log
+            exit 1
+          fi
+          echo "build ok"
+          tail -n 5 /tmp/build.log
+
+      # step 2: pack the build for the flasher page (the build is already done, so this is quick)
+      - name: Pack for the flasher page
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null 2>&1
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/release.sh
+
+      # docs/ = the flasher page with the new firmware inside
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pip-flasher
+          path: docs
