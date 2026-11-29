@@ -276,6 +276,7 @@ static void command(char *line)
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */
     else if (!strcmp(c, "privacy") && n > 1) phone_set_privacy((int)a1), settings_save();
     else if (!strcmp(c, "theme") && n > 1) shell_set_theme((int)a1);                   /* kept by main.c theme_keep */
+    else if (!strcmp(c, "skin") && n > 1) pip_skin_set((int)a1);                       /* 0 Pip, 1 strawberry; kept by main.c theme_keep */
     else if (!strcmp(c, "demo")) {
         demo_s = (int)a1, demo_n = 0, demo_k = 0, demo_next = 0;
         for (int i = 2; i < n && demo_n < PIP_MOOD_COUNT; i++) demo_list[demo_n++] = atoi(arg[i]);

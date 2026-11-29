@@ -60,13 +60,14 @@ static void pet_load(void)
 
 /* the style picked in the Style app, kept across restarts */
 #define DEV_MODE 0 /* temporary, for the making-of video: the developer overlay over Pip from boot (debug page: dev 0/1) */
-static int theme_saved = -1;
+static int theme_saved = -1, skin_saved = -1;
 static void theme_load(void)
 {
     nvs_handle_t h;
     int8_t v;
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_i8(h, "theme", &v) == ESP_OK && v >= 0 && v < TH_COUNT && !themes[v].hidden) theme_select(v), theme_saved = v;
+    if (nvs_get_i8(h, "skin", &v) == ESP_OK && v >= 0 && v < PIP_SKIN_COUNT) pip_skin_set(v), skin_saved = v;
     nvs_close(h);
 }
 
@@ -139,11 +140,12 @@ static void settings_load(void)
 
 static void theme_keep(void)
 {
-    int v = theme_index();
-    if (v == theme_saved) return;
+    int v = theme_index(), sk = pip_skin_get();
+    if (v == theme_saved && sk == skin_saved) return;
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_i8(h, "theme", (int8_t)v) == ESP_OK) nvs_commit(h), theme_saved = v;
+    if (v != theme_saved && nvs_set_i8(h, "theme", (int8_t)v) == ESP_OK) nvs_commit(h), theme_saved = v;
+    if (sk != skin_saved && nvs_set_i8(h, "skin", (int8_t)sk) == ESP_OK) nvs_commit(h), skin_saved = sk; /* Pip's body, kept like the style */
     nvs_close(h);
 }
 
