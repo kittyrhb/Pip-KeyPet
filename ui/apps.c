@@ -1480,6 +1480,20 @@ static void nz_open(lv_obj_t *scr)
 static void style_apply(void *i) { shell_set_theme((int)(intptr_t)i); }
 static void style_pick(lv_event_t *e) { lv_async_call(style_apply, lv_event_get_user_data(e)); } /* after this screen is gone */
 
+/* Pip's body: himself or the strawberry. Applied like a theme (the app closes and the menu is restyled), so the choice shows at once. */
+static void skin_apply(void *unused)
+{
+    (void)unused;
+    pip_skin_set((pip_skin_get() + 1) % PIP_SKIN_COUNT);
+    shell_set_theme(theme_index());
+}
+static void skin_pick(lv_event_t *e)
+{
+    (void)e;
+    lv_async_call(skin_apply, NULL);
+}
+static const char *skin_name(void) { return pip_skin_get() ? "лицо: клубничка" : "лицо: пип"; }
+
 /* the themes on offer (some are hidden for now), in order */
 static struct { int focus, n, ids[TH_COUNT]; lv_obj_t *rows[TH_COUNT], *labels[TH_COUNT], *cursors[TH_COUNT]; th_cell_t swatch[TH_COUNT * 3]; } st;
 
@@ -1540,7 +1554,10 @@ static void style_open_term(lv_obj_t *scr)
         st.swatch[k * 3 + 2] = (th_cell_t){397, (int16_t)(y + 11), 9, 22, themes[i].accent};
     }
     th_cells(scr, st.swatch, st.n * 3);
-    th_text_at(scr, th->tiny, th->mute, "лицо пипа не меняется", -1, 331);
+    lv_obj_t *sk = th_text_at(scr, th->tiny, th->text, skin_name(), -1, 331); /* a tap: the next body */
+    lv_obj_add_flag(sk, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(sk, 24);
+    lv_obj_add_event_cb(sk, skin_pick, LV_EVENT_CLICKED, NULL);
     th_footer(scr, TH_UP " применить   " TH_DOWN " назад", 371);
     style_show();
 }
@@ -1559,6 +1576,9 @@ static void style_open(lv_obj_t *scr)
         lv_obj_set_width(b, 240);
         lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 108 + k * 66);
     }
+    lv_obj_t *sk = th_button(scr, skin_name(), false, skin_pick); /* a tap: the next body */
+    lv_obj_set_width(sk, 240);
+    lv_obj_align(sk, LV_ALIGN_TOP_MID, 0, 108 + st.n * 66 + 8);
 }
 
 /* ================= games: a list of its own in the menu ================= */

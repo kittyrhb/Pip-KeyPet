@@ -951,6 +951,8 @@ float pip_frame_worst(int secs, const char **mood, const char **reaction)
     return k < 0 ? 0 : worst[k].ms;
 }
 
+static bool skin_sync(void);
+
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
@@ -959,6 +961,10 @@ static void tick_cb(lv_timer_t *t)
     update(fminf(el / 1000.0f, 0.1f));
     if (s.dark || lv_obj_get_screen(s.canvas) != lv_screen_active()) { /* dark, or an app is open: keep living, skip drawing */
         s.last_swap = lv_tick_get(); /* and the time away is no slow frame */
+        return;
+    }
+    if (skin_sync()) { /* a skin is up: a still picture, nothing to draw */
+        s.last_swap = lv_tick_get();
         return;
     }
     if (face_start) { /* the firmware draws the next frame in the background while LVGL shows this one */
@@ -991,6 +997,73 @@ static void tick_cb(lv_timer_t *t)
     redraw(was, s.face.drawn);
     frame_took((float)lv_tick_elaps(s.last_tick));
 }
+
+/* ================= skins: another body for Pip =================
+   0 is Pip himself (the two eyes above). The others are still pixel pictures painted into the same canvas, so touch, sleep and
+   the apps work as before; the picture is drawn once and the face renderer rests while it is up. Add a skin: a sprite,
+   a case in skin_paint, and one more in PIP_SKIN_COUNT (pip.h). */
+#define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define STRAW_W 13
+#define STRAW_H 14
+static const char *const strawberry[STRAW_H] = { /* . clear  K outline  R red  Y seed  G leaves  W eye */
+    "......K......",
+    "....KKGKK....",
+    "..KKGGGGGKK..",
+    ".KRRKKGKKRRK.",
+    "KRYRRRKRRRYRK",
+    "KRRRRRRRRRRRK",
+    "KYRWKRRRWKRYK",
+    "KRRKKRKRKKRRK",
+    ".KRRRRRRRRRK.",
+    ".KRRYRRRYRRK.",
+    "..KRRRRRRRK..",
+    "...KRRYRRK...",
+    "....KRRRK....",
+    ".....KKK....."
+};
+static int skin_want, skin_shown;
+
+static void skin_paint(uint16_t *b)
+{
+    memset(b, 0, SCR * SCR * sizeof *b);
+    const int cell = 32, ox = (SCR - STRAW_W * cell) / 2, oy = (SCR - STRAW_H * cell) / 2;
+    for (int r = 0; r < STRAW_H; r++)
+        for (int c = 0; c < STRAW_W; c++) {
+            uint16_t v;
+            switch (strawberry[r][c]) {
+            case 'K': v = RGB565(28, 28, 28); break; /* a touch above black so the outline still reads on AMOLED */
+            case 'R': v = RGB565(216, 32, 42); break;
+            case 'Y': v = RGB565(247, 200, 45); break;
+            case 'G': v = RGB565(10, 75, 43); break;
+            case 'W': v = RGB565(255, 255, 255); break;
+            default: continue;
+            }
+            if (s.face.swapped) v = (uint16_t)((v >> 8) | (v << 8));
+            for (int y = 0; y < cell; y++)
+                for (int x = 0; x < cell; x++) b[(oy + r * cell + y) * SCR + ox + c * cell + x] = v;
+        }
+}
+
+/* called every frame: puts the skin up (or takes it down) once, and tells the caller whether the face has nothing to draw */
+static bool skin_sync(void)
+{
+    if (skin_want == skin_shown) return skin_want != 0;
+    if (face_start && face_busy) return true; /* a frame is being drawn in the background: wait for it */
+    uint16_t *bufs[2] = {(uint16_t *)s.buf->data, s.back ? (uint16_t *)s.back->data : NULL};
+    for (int k = 0; k < 2; k++) {
+        if (!bufs[k]) continue;
+        if (skin_want) skin_paint(bufs[k]);
+        else memset(bufs[k], 0, SCR * SCR * sizeof(uint16_t));
+    }
+    s.pending = false; /* the face starts again from a clean canvas */
+    for (int i = 0; i < 4; i++) s.front_rects[i] = s.back_rects[i] = s.face.drawn[i] = (face_rect_t){0, 0, -1, -1};
+    lv_obj_invalidate(s.canvas);
+    skin_shown = skin_want;
+    return skin_want != 0;
+}
+
+void pip_skin_set(int skin) { skin_want = skin > 0 && skin < PIP_SKIN_COUNT ? skin : 0; }
+int pip_skin_get(void) { return skin_want; }
 
 /* tap = poke, press and stroke = pet, press and hold = Pip looks at the finger */
 static void touch_cb(lv_event_t *e)
