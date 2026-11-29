@@ -1,0 +1,23 @@
+name: Build Pip firmware
+
+on:
+  workflow_dispatch:   # the "Run workflow" button on the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # builds the firmware and packs it for the flasher page (tools/release.sh -> docs/firmware/firmware.js)
+      - name: Build with ESP-IDF 5.5
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          command: bash tools/release.sh
+
+      # docs/ = the flasher page with the new firmware inside
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pip-flasher
+          path: docs
