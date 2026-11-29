@@ -196,6 +196,7 @@ static struct {
 
 static float frand(float a, float b) { return a + (b - a) * (float)lv_rand(0, 10000) / 10000.0f; }
 static void blink(void) { s.blink_t = 0; }
+static float skin_open = 1, skin_wink; /* how open the eyes are and how far the right one winks, set by update() for the skins */
 const char *pip_mood_name(int mood) { return moods[mood].name; }
 
 int pip_find_mood(const char *name)
@@ -718,6 +719,7 @@ static void update(float dt)
     float swing = sinf(s.t * 13); /* yes / no: the head swings about twice a second, the pupils stay on you */
     float hy = s.head_yaw.x + s.wag.x * swing, hp = s.head_pitch.x + s.nod.x * swing, hr = s.head_roll.x;
     float open = fmaxf(s.open.x, 0) * (1 - shut), sq = s.squash.x;
+    skin_open = open, skin_wink = wink;
     float trem = fmaxf(s.tremble.x, 0), jx = frand(-1, 1) * trem, jy = frand(-1, 1) * trem;
     for (int i = 0; i < 2; i++) {
         float side = i ? 1.0f : -1.0f;
@@ -952,6 +954,7 @@ float pip_frame_worst(int secs, const char **mood, const char **reaction)
 }
 
 static bool skin_sync(void);
+static void skin_frame(void);
 
 static void tick_cb(lv_timer_t *t)
 {
@@ -963,7 +966,8 @@ static void tick_cb(lv_timer_t *t)
         s.last_swap = lv_tick_get(); /* and the time away is no slow frame */
         return;
     }
-    if (skin_sync()) { /* a skin is up: a still picture, nothing to draw */
+    if (skin_sync()) { /* a skin is up: it moves with the same springs the face uses */
+        skin_frame();
         s.last_swap = lv_tick_get();
         return;
     }
@@ -999,21 +1003,25 @@ static void tick_cb(lv_timer_t *t)
 }
 
 /* ================= skins: another body for Pip =================
-   0 is Pip himself (the two eyes above). The others are still pixel pictures painted into the same canvas, so touch, sleep and
-   the apps work as before; the picture is drawn once and the face renderer rests while it is up. Add a skin: a sprite,
-   a case in skin_paint, and one more in PIP_SKIN_COUNT (pip.h). */
+   0 is Pip himself (the two eyes above). The others are pixel pictures painted into the same canvas, so touch, sleep and the
+   apps work as before. A skin moves with the springs update() already runs for the face: the body squashes, leans, sways,
+   shivers and breathes with them, and its face (eyes, brows, mouth, drawn in picture pixels over the plain body) follows
+   the same mood shapes: where he looks, blinks, winks, smiles, frowns, goes wide-eyed, dizzy or lovestruck.
+   Add a skin: a body picture, its face in skin_face, a colour in skin_ink, one more in PIP_SKIN_COUNT (pip.h). */
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 #define STRAW_W 13
 #define STRAW_H 14
-static const char *const strawberry[STRAW_H] = { /* . clear  K outline  R red  Y seed  G leaves  W eye */
+#define CELL 27 /* one pixel of the picture, in screen pixels */
+typedef char skin_grid_t[STRAW_H][STRAW_W];
+static const char *const strawberry[STRAW_H] = { /* the plain body. . clear  K outline  R red  Y seed  G leaves */
     "......K......",
     "....KKGKK....",
     "..KKGGGGGKK..",
     ".KRRKKGKKRRK.",
     "KRYRRRKRRRYRK",
     "KRRRRRRRRRRRK",
-    "KYRWKRRRWKRYK",
-    "KRRKKRKRKKRRK",
+    "KYRRRRRRRRRYK",
+    "KRRRRRRRRRRRK",
     ".KRRRRRRRRRK.",
     ".KRRYRRRYRRK.",
     "..KRRRRRRRK..",
@@ -1021,42 +1029,169 @@ static const char *const strawberry[STRAW_H] = { /* . clear  K outline  R red  Y
     "....KRRRK....",
     ".....KKK....."
 };
+typedef struct { int x, y, sx, sy, lean; } skin_pose_t; /* whole units: an unchanged pose is not drawn again */
 static int skin_want, skin_shown;
+static skin_pose_t skin_last;
+static skin_grid_t skin_grid_last;
+static face_rect_t skin_box = {0, 0, -1, -1}; /* where the body was painted last */
+static bool skin_fresh;                        /* just put up: draw the first frame whatever the pose */
 
-static void skin_paint(uint16_t *b)
+static uint16_t skin_ink(char c)
 {
-    memset(b, 0, SCR * SCR * sizeof *b);
-    const int cell = 32, ox = (SCR - STRAW_W * cell) / 2, oy = (SCR - STRAW_H * cell) / 2;
-    for (int r = 0; r < STRAW_H; r++)
-        for (int c = 0; c < STRAW_W; c++) {
-            uint16_t v;
-            switch (strawberry[r][c]) {
-            case 'K': v = RGB565(28, 28, 28); break; /* a touch above black so the outline still reads on AMOLED */
-            case 'R': v = RGB565(216, 32, 42); break;
-            case 'Y': v = RGB565(247, 200, 45); break;
-            case 'G': v = RGB565(10, 75, 43); break;
-            case 'W': v = RGB565(255, 255, 255); break;
-            default: continue;
-            }
-            if (s.face.swapped) v = (uint16_t)((v >> 8) | (v << 8));
-            for (int y = 0; y < cell; y++)
-                for (int x = 0; x < cell; x++) b[(oy + r * cell + y) * SCR + ox + c * cell + x] = v;
-        }
+    uint16_t v;
+    switch (c) {
+    case 'K': v = RGB565(28, 28, 28); break; /* a touch above black so the outline still reads on AMOLED */
+    case 'R': v = RGB565(216, 32, 42); break;
+    case 'Y': v = RGB565(247, 200, 45); break;
+    case 'W': v = RGB565(255, 255, 255); break;
+    case 'P': v = RGB565(255, 170, 200); break; /* hearts */
+    default: v = RGB565(10, 75, 43); break;     /* G */
+    }
+    return s.face.swapped ? (uint16_t)((v >> 8) | (v << 8)) : v;
 }
 
-/* called every frame: puts the skin up (or takes it down) once, and tells the caller whether the face has nothing to draw */
+static void skin_put(skin_grid_t g, int r, int c, char ink) /* only on the body, never on the empty cells around it */
+{
+    if (r >= 0 && r < STRAW_H && c >= 0 && c < STRAW_W && g[r][c] != '.') g[r][c] = ink;
+}
+
+/* the face for this moment: the plain body plus eyes, brows and mouth from the same mood shapes the round eyes use */
+static void skin_face(skin_grid_t g)
+{
+    for (int r = 0; r < STRAW_H; r++) memcpy(g[r], strawberry[r], STRAW_W);
+    shape_t sh[2];
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < SHAPE_N; j++) ((float *)&sh[i])[j] = s.shape[i][j].x;
+    int gx = (int)lroundf(fmaxf(-1, fminf(1, s.look_x.x * 1.6f))), gy = (int)lroundf(fmaxf(-1, fminf(1, s.look_y.x * 1.6f))); /* a glance moves the eyes by a pixel */
+    bool dizzy = s.dizzy.x > 0.3f;
+    float smile = 0, big = 0, tilt = (sh[0].tilt + sh[1].tilt) / 2;
+    for (int i = 0; i < 2; i++) {
+        float open = i ? skin_open * (1 - 0.95f * skin_wink) : skin_open;
+        int c0 = (i ? 8 : 3) + gx, inner = i ? c0 - 1 : c0 + 2, outer = i ? c0 + 2 : c0 - 1, top;
+        smile += sh[i].smile / 2;
+        if (open < 0.45f || sh[i].h < 60) { /* blink, sleep, squeezed shut: a bar */
+            skin_put(g, 7 + gy, c0, 'K'), skin_put(g, 7 + gy, c0 + 1, 'K');
+            continue;
+        }
+        if (sh[i].heart > 0.5f) { /* lovestruck: a pink heart in place of each eye */
+            int cx = c0 + i, r = 6 + gy;
+            skin_put(g, r, cx - 1, 'P'), skin_put(g, r, cx + 1, 'P');
+            for (int k = -1; k <= 1; k++) skin_put(g, r + 1, cx + k, 'P');
+            skin_put(g, r + 2, cx, 'P');
+            continue;
+        }
+        if (sh[i].smile >= 0.3f) { /* happy: ^ ^ */
+            skin_put(g, 6 + gy, c0, 'K'), skin_put(g, 6 + gy, c0 + 1, 'K');
+            skin_put(g, 7 + gy, c0 - 1, 'K'), skin_put(g, 7 + gy, c0 + 2, 'K');
+            continue;
+        }
+        int rows = sh[i].h > 150 ? 3 : (sh[i].lid >= 0.25f || sh[i].h < 100) ? 1 : 2; /* wide-eyed, sleepy or plain */
+        big += rows == 3 ? 0.5f : 0;
+        int r0 = rows == 3 ? 5 + gy : rows == 2 ? 6 + gy : 7 + gy;
+        top = r0;
+        for (int r = r0; r < r0 + rows; r++) skin_put(g, r, c0, 'K'), skin_put(g, r, c0 + 1, 'K');
+        if (rows >= 2) skin_put(g, r0, c0, 'W'); /* the glint */
+        if (dizzy && rows == 2) { /* dizzy: the glint circles the eye, one way for one eye and the other way for the other */
+            static const int ring[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+            int k = ((int)floorf(s.t * 6) * (i ? 1 : -1)) & 3;
+            skin_put(g, r0, c0, 'K');
+            skin_put(g, r0 + ring[k][0], c0 + ring[k][1], 'W');
+        }
+        if (fabsf(sh[i].tilt) >= 0.25f) { /* brows: the inner end down when angry, the outer end down when sad */
+            skin_put(g, top - 1, c0, 'K'), skin_put(g, top - 1, c0 + 1, 'K');
+            skin_put(g, top, sh[i].tilt > 0 ? inner : outer, 'K');
+        }
+    }
+    /* mouth: a single pixel as in the picture, a smile, a frown, a flat line or an O */
+    if (smile >= 0.3f || (sh[0].heart > 0.5f)) {
+        skin_put(g, 8, 5, 'K'), skin_put(g, 9, 6, 'K'), skin_put(g, 8, 7, 'K');
+    } else if (tilt <= -0.25f) {
+        skin_put(g, 9, 5, 'K'), skin_put(g, 8, 6, 'K'), skin_put(g, 9, 7, 'K');
+    } else if (tilt >= 0.25f) {
+        skin_put(g, 8, 5, 'K'), skin_put(g, 8, 6, 'K'), skin_put(g, 8, 7, 'K');
+    } else if (big >= 0.5f) {
+        skin_put(g, 8, 6, 'K'), skin_put(g, 9, 6, 'K');
+    } else {
+        skin_put(g, 7, 6, 'K');
+    }
+}
+
+static void skin_pose_now(skin_pose_t *p)
+{
+    bool asleep = s.pet.asleep || s.shown == PIP_ASLEEP;
+    float breath = sinf(s.t * (asleep ? 0.9f : 1.6f));
+    float swing = sinf(s.t * 13); /* yes / no */
+    float hy = s.head_yaw.x + s.wag.x * swing, hp = s.head_pitch.x + s.nod.x * swing;
+    float hr = s.head_roll.x + sinf(s.t * 9) * s.dizzy.x * 0.12f; /* dizzy: it sways from side to side */
+    float sq = fmaxf(-0.5f, fminf(0.5f, s.squash.x));
+    float trem = fmaxf(s.tremble.x, 0);
+    p->x = (int)lroundf(fmaxf(-45, fminf(45, hy * 40)) + frand(-1, 1) * trem * 1.5f);
+    p->y = (int)lroundf(fmaxf(-25, fminf(25, hp * 50)) + breath * (asleep ? 5.0f : 3.0f) + frand(-1, 1) * trem * 1.5f);
+    p->sy = (int)lroundf(100 * (1 + 0.3f * sq) * (1 + 0.015f * breath)); /* squash: shorter and wider, then the stretch */
+    p->sx = (int)lroundf(100 * (1 - 0.18f * sq) * (1 - 0.01f * breath));
+    p->lean = (int)lroundf(100 * fmaxf(-0.4f, fminf(0.4f, hr)));
+}
+
+/* paints the body in this pose: wipes where it was, draws where it is, and tells LVGL both boxes */
+static void skin_draw(uint16_t *b, const skin_pose_t *k, skin_grid_t g)
+{
+    const float cw = CELL * k->sx / 100.0f, ch = CELL * k->sy / 100.0f;
+    const float x0 = SCR / 2 - STRAW_W * cw / 2 + k->x, y0 = SCR / 2 - STRAW_H * ch / 2 + k->y;
+    const face_rect_t old = skin_box;
+    for (int y = LV_MAX(old.y1, 0); y <= LV_MIN(old.y2, SCR - 1); y++)
+        if (old.x2 >= old.x1) memset(&b[y * SCR + LV_MAX(old.x1, 0)], 0, (size_t)(LV_MIN(old.x2, SCR - 1) - LV_MAX(old.x1, 0) + 1) * sizeof *b);
+    face_rect_t box = {SCR, SCR, -1, -1};
+    for (int r = 0; r < STRAW_H; r++) {
+        int ya = LV_MAX((int)lroundf(y0 + r * ch), 0), yb = LV_MIN((int)lroundf(y0 + (r + 1) * ch), SCR); /* shared edges: no gaps */
+        float lean = -(k->lean / 100.0f) * ((r + 0.5f) - STRAW_H / 2.0f) * ch; /* the top leans one way, the bottom the other */
+        for (int c = 0; c < STRAW_W; c++) {
+            char ink = g[r][c];
+            if (ink == '.') continue;
+            int xa = LV_MAX((int)lroundf(x0 + lean + c * cw), 0), xb = LV_MIN((int)lroundf(x0 + lean + (c + 1) * cw), SCR);
+            if (xb <= xa || yb <= ya) continue;
+            uint16_t v = skin_ink(ink);
+            for (int y = ya; y < yb; y++)
+                for (int x = xa; x < xb; x++) b[y * SCR + x] = v;
+            box.x1 = LV_MIN(box.x1, xa), box.y1 = LV_MIN(box.y1, ya), box.x2 = LV_MAX(box.x2, xb - 1), box.y2 = LV_MAX(box.y2, yb - 1);
+        }
+    }
+    face_rect_t u = old.x2 >= old.x1 ? old : box;
+    if (box.x2 >= box.x1) u = (face_rect_t){LV_MIN(u.x1, box.x1), LV_MIN(u.y1, box.y1), LV_MAX(u.x2, box.x2), LV_MAX(u.y2, box.y2)};
+    if (u.x2 >= u.x1) {
+        lv_area_t area = {u.x1, u.y1, u.x2, u.y2};
+        lv_obj_invalidate_area(s.canvas, &area);
+    }
+    skin_box = box;
+}
+
+/* each frame while a skin is up: pose and face from the live springs, and draw only if either changed */
+static void skin_frame(void)
+{
+    if (!skin_fresh && lv_tick_elaps(s.last_draw) < (s.eco ? ECO_FRAME_MS : 33)) return; /* about 30 frames a second */
+    skin_pose_t k;
+    skin_grid_t g;
+    skin_pose_now(&k);
+    skin_face(g);
+    if (!skin_fresh && !memcmp(&k, &skin_last, sizeof k) && !memcmp(g, skin_grid_last, sizeof g)) return; /* nothing moved */
+    s.last_draw = lv_tick_get();
+    skin_draw((uint16_t *)s.buf->data, &k, g);
+    skin_last = k;
+    memcpy(skin_grid_last, g, sizeof g);
+    skin_fresh = false;
+}
+
+/* called every frame: puts the skin up (or takes it down) once, and tells the caller whether a skin is on */
 static bool skin_sync(void)
 {
     if (skin_want == skin_shown) return skin_want != 0;
     if (face_start && face_busy) return true; /* a frame is being drawn in the background: wait for it */
     uint16_t *bufs[2] = {(uint16_t *)s.buf->data, s.back ? (uint16_t *)s.back->data : NULL};
-    for (int k = 0; k < 2; k++) {
-        if (!bufs[k]) continue;
-        if (skin_want) skin_paint(bufs[k]);
-        else memset(bufs[k], 0, SCR * SCR * sizeof(uint16_t));
-    }
-    s.pending = false; /* the face starts again from a clean canvas */
+    for (int k = 0; k < 2; k++)
+        if (bufs[k]) memset(bufs[k], 0, SCR * SCR * sizeof(uint16_t)); /* a clean canvas for either body */
+    s.pending = false;
     for (int i = 0; i < 4; i++) s.front_rects[i] = s.back_rects[i] = s.face.drawn[i] = (face_rect_t){0, 0, -1, -1};
+    skin_box = (face_rect_t){0, 0, -1, -1};
+    skin_fresh = true;
     lv_obj_invalidate(s.canvas);
     skin_shown = skin_want;
     return skin_want != 0;
