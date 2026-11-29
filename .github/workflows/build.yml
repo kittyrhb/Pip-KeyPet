@@ -9,8 +9,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # builds the firmware and packs it for the flasher page (tools/release.sh -> docs/firmware/firmware.js)
+      # step 1: build with the whole log visible; on a failure it prints the error lines and the end of the log
       - name: Build with ESP-IDF 5.5
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          command: >-
+            bash -c 'cd firmware && KEYPET_PUBLIC=1 idf.py -B build-release build > /tmp/build.log 2>&1; rc=$?;
+            echo "=== ERROR LINES ==="; grep -n -i -E "error|failed|fatal|not found" /tmp/build.log | head -40;
+            echo "=== END OF LOG ==="; tail -n 40 /tmp/build.log; exit $rc'
+
+      # step 2: pack the build for the flasher page (the build is already done, so this is quick)
+      - name: Pack for the flasher page
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v5.5
