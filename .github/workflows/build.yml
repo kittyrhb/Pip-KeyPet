@@ -16,6 +16,13 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh" > /dev/null 2>&1
           cd firmware
+          # a fresh checkout has no sdkconfig, and the component manager stops on options of LVGL it cannot see yet
+          # (MissingKconfigError). Defining them as "off" (their defaults anyway) lets it go on.
+          printf '%s\n' 'CONFIG_IDF_TARGET="esp32s3"' \
+            '# CONFIG_LV_USE_FREETYPE is not set' \
+            '# CONFIG_LV_USE_LIBPNG is not set' \
+            '# CONFIG_LV_USE_LIBJPEG_TURBO is not set' \
+            '# CONFIG_LV_USE_FFMPEG is not set' > sdkconfig
           if ! KEYPET_PUBLIC=1 idf.py -B build-release build > /tmp/build.log 2>&1; then
             echo "=== ERROR LINES ==="
             grep -n -i -E "error|failed|fatal|not found" /tmp/build.log | head -40 || true
