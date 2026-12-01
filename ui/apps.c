@@ -1492,7 +1492,11 @@ static void skin_pick(lv_event_t *e)
     (void)e;
     lv_async_call(skin_apply, NULL);
 }
-static const char *skin_name(void) { return pip_skin_get() ? "лицо: клубничка" : "лицо: пип"; }
+static const char *skin_name(void)
+{
+    static const char *const names[PIP_SKIN_COUNT] = {"лицо: пип", "лицо: клубничка", "лицо: киви", "лицо: банан"};
+    return names[pip_skin_get()];
+}
 
 /* the themes on offer (some are hidden for now), in order */
 static struct { int focus, n, ids[TH_COUNT]; lv_obj_t *rows[TH_COUNT], *labels[TH_COUNT], *cursors[TH_COUNT]; th_cell_t swatch[TH_COUNT * 3]; } st;
