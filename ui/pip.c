@@ -1002,18 +1002,27 @@ static void tick_cb(lv_timer_t *t)
     frame_took((float)lv_tick_elaps(s.last_tick));
 }
 
-/* ================= skins: another body for Pip =================
+/* ================= skins: other bodies for Pip =================
    0 is Pip himself (the two eyes above). The others are pixel pictures painted into the same canvas, so touch, sleep and the
    apps work as before. A skin moves with the springs update() already runs for the face: the body squashes, leans, sways,
-   shivers and breathes with them, and its face (eyes, brows, mouth, drawn in picture pixels over the plain body) follows
-   the same mood shapes: where he looks, blinks, winks, smiles, frowns, goes wide-eyed, dizzy or lovestruck.
-   Add a skin: a body picture, its face in skin_face, a colour in skin_ink, one more in PIP_SKIN_COUNT (pip.h). */
+   shivers and breathes with them (a skin that stands on its feet leans from the ground, and waddles or pecks a little on its
+   own), and its eyes follow the same blink, sleep and gaze. Add a skin: a picture (letters a..z are palette entries, . is clear),
+   its palette, a face function, a line in skin_defs and one more in PIP_SKIN_COUNT (pip.h). */
+#define SKIN_MAXW 33
+#define SKIN_MAXH 60
+typedef char skin_grid_t[SKIN_MAXH][SKIN_MAXW];
+typedef struct skin_def {
+    const char *const *rows;
+    int w, h, cell;      /* the picture's size in its own pixels, and one pixel in screen pixels */
+    const uint32_t *pal; /* 0xRRGGBB for the letters a..z (either case) */
+    bool feet;           /* stands on its feet: it leans from the ground up, not from the middle */
+    float sway, peck;    /* idle life: a waddle (how far it leans from side to side), a peck (how far it dips forward) */
+    void (*face)(const struct skin_def *, skin_grid_t);
+} skin_def_t;
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
-#define STRAW_W 13
-#define STRAW_H 14
-#define CELL 27 /* one pixel of the picture, in screen pixels */
-typedef char skin_grid_t[STRAW_H][STRAW_W];
-static const char *const strawberry[STRAW_H] = { /* the plain body. . clear  K outline  R red  Y seed  G leaves */
+
+/* ---- 1: the strawberry. K outline  R red  Y seed  G leaves  W glint  P heart  D heavy lid ---- */
+static const char *const straw_rows[14] = {
     "......K......",
     "....KKGKK....",
     "..KKGGGGGKK..",
@@ -1029,48 +1038,189 @@ static const char *const strawberry[STRAW_H] = { /* the plain body. . clear  K o
     "....KRRRK....",
     ".....KKK....."
 };
+static const uint32_t straw_pal[26] = {
+    ['d' - 'a'] = 0x8C121E,
+    ['g' - 'a'] = 0x0A4B2B,
+    ['k' - 'a'] = 0x1C1C1C,
+    ['p' - 'a'] = 0xFFAAC8,
+    ['r' - 'a'] = 0xD8202A,
+    ['w' - 'a'] = 0xFFFFFF,
+    ['y' - 'a'] = 0xF7C82D
+};
+
+/* ---- 2: the kiwi (a: feathers  b: outline  c, e: beak  d: darker feathers  f: eye white  g: pupil) ---- */
+static const char *const kiwi_rows[36] = {
+    "...................b.b..........",
+    ".................bbababb........",
+    "................baaaaaaab.......",
+    "...............baaaddaaaab......",
+    "........bb.bb.baaadaaaaaab......",
+    ".......baabaabbaaaaaaaaadab.....",
+    ".....bbaaaaaaaaaaaaaaffaaab.....",
+    "....baaadadaaaadaaaaafgaaab.....",
+    "..bbaaadaaaaaaaadaaaaaaaaab.....",
+    ".baaaadaaaaaaaaaaaaaaaaaccb.....",
+    "..baaaaaaaaaaaaaadaaaacecccb....",
+    ".baaaaaaaaaaaaaaaaadaaaceccb....",
+    ".baaaaaaaadaaaaaaaaadaabceccb...",
+    "baaaaaaaadaaaaaadaaadaabbceccb..",
+    "baaaaaaadaaaaaadaaaaaaab.bcecb..",
+    ".baaaaadaaaaaadaaaaaddab..bceb..",
+    "baaadaaaaaaadaaaaaaaaaab..bcecb.",
+    ".badaaadadaaaaaaaaaadaab...bceb.",
+    ".baaaaaaaadaaaaadaaadab.....becb",
+    ".baaadaaaaaaaaadaadaab......becb",
+    "..baaadaaaaaaadaadaaab......becb",
+    "...baadaaaadaaaaaaaab........bcb",
+    "....baadaaadaaadaaab.........bcb",
+    ".....baaaaaaaddaabb..........bcb",
+    "......baaaaaaaaab.............b.",
+    "......baaabbbdddb...............",
+    "......bacab.bdcdb...............",
+    ".......bcb...bcb................",
+    ".......bcb...bcb................",
+    ".......bcb....bcb...............",
+    ".......bcb....bcbbbb............",
+    "......bcccb...bcceeeb...........",
+    ".....bcbcbcb.bcccccccb..........",
+    ".....bcbcbcb..bbbcccb...........",
+    "......bbcbb......bbb............",
+    "........b......................."
+};
+static const uint32_t kiwi_pal[26] = {
+    ['a' - 'a'] = 0xBD8964,
+    ['b' - 'a'] = 0x663433,
+    ['c' - 'a'] = 0xEDC161,
+    ['d' - 'a'] = 0xA06C4A,
+    ['e' - 'a'] = 0xDEB251,
+    ['f' - 'a'] = 0xFFFFFF,
+    ['g' - 'a'] = 0x000000
+};
+
+/* ---- 3: the banana cat (a, b, c: the banana  d, j, m: darkest  e: face  f, h, k, q: fur  g, i, l, n, o: shade) ---- */
+static const char *const cat_rows[59] = {
+    ".....jjj...................",
+    "...ddjjjj..................",
+    "...ddjjjj..................",
+    "....djjjj..................",
+    "....jjjjd..................",
+    "....ddjjd..................",
+    ".....djddd.................",
+    ".....djddj.................",
+    "......dddiii...............",
+    "......jdjjjiii.............",
+    ".....oddjccaabi............",
+    "....iillccaaaabi...........",
+    "....icllcaaaaaabi..........",
+    "...iaclcaaaaaclabi.........",
+    "...iaalcaaaaaacaabi........",
+    "...iaaacaaaaaaaaaabi.......",
+    "...iaaacaaaaaaaaaaai.......",
+    "..iaaaaaaaaaaaaaacabi......",
+    "..iaaaaaaaaaaaaaaalai......",
+    "..ibabbbbbbbbaaaaalabi.....",
+    "..ibbkkffffkkbbaaaalbi.....",
+    "..mbkkkffffkkkkbaaacbi.....",
+    "..mkkfkffffkkfkkaaacai.....",
+    ".gkkffkffffkfffkbaaacbi....",
+    ".gkhffkfffkffffkkbaacbi....",
+    ".gkhhfkeeekehhffkfaaabi....",
+    "ghhhhheeeeehhhhfffbaaai....",
+    "gheeeheeeeeeeeeeffgaaam....",
+    "ghdgeeeeeeeeegddffgaaai....",
+    "ghdgjgeeeeedgjddffgaaam....",
+    "gheddeeeeeeeddgefgaaaam....",
+    "gheeeeennnneeeeehgbaaam....",
+    ".geeeennnneeeenngbbaaam....",
+    "..geeekkooeennngbbaaaam....",
+    "..geennoonnnnngbbaaaaam....",
+    "...gdnnkkkngggbbaaaaaam....",
+    "....iddggggbbbaaabaaaam....",
+    ".....ibbblbbbaaaabbaaam....",
+    ".....iaablbaaaaabbbaaam....",
+    ".....iaablbaaaaabbbaaam....",
+    ".....iaabcaaaaabbcbaabm....",
+    ".....iaaacaaaaabbcaaabm....",
+    "....giaaacaaaaabbcaabbgg...",
+    "...ghiaaaaaaaabbccaabhhhgg.",
+    "..ghhiaccaaaabbccaabbhhfffg",
+    ".dfhhmaccaaaabccaabllhhfffg",
+    "dffggmccjcaaabbaabbllcgfkfg",
+    "ddd.mccjjcaaacaabbllcm.gkfg",
+    "....mdjjjjccbbbbclccd...ggg",
+    "...icddjdjjcbcccccdd.......",
+    "...iccdjjdlccccccld........",
+    "...icddddlcccclchhg........",
+    "....mcccddcaallhhhg........",
+    ".....mllcccllddhhhg........",
+    ".....gmmmmddd.ghhhg........",
+    "....dffhhg....ghhhhg.......",
+    "....dfkfhg....ghhffd.......",
+    "....ddddd.....ghfkfd.......",
+    "...............dddd........"
+};
+static const uint32_t cat_pal[26] = {
+    ['a' - 'a'] = 0xEAC820,
+    ['b' - 'a'] = 0xCE8B10,
+    ['c' - 'a'] = 0xBE681B,
+    ['d' - 'a'] = 0x221C1C,
+    ['e' - 'a'] = 0xB8AFAE,
+    ['f' - 'a'] = 0x8F7053,
+    ['g' - 'a'] = 0x4A372B,
+    ['h' - 'a'] = 0x958168,
+    ['i' - 'a'] = 0x632A1A,
+    ['j' - 'a'] = 0x392621,
+    ['k' - 'a'] = 0x806045,
+    ['l' - 'a'] = 0x7F3710,
+    ['m' - 'a'] = 0x4C1715,
+    ['n' - 'a'] = 0x847574,
+    ['o' - 'a'] = 0x68423F,
+    ['p' - 'a'] = 0xFFFFFF
+};
+
 typedef struct { int x, y, sx, sy, lean; } skin_pose_t; /* whole units: an unchanged pose is not drawn again */
 static int skin_want, skin_shown;
 static skin_pose_t skin_last;
 static skin_grid_t skin_grid_last;
 static face_rect_t skin_box = {0, 0, -1, -1}; /* where the body was painted last */
 static bool skin_fresh;                        /* just put up: draw the first frame whatever the pose */
+static int skin_w, skin_h;                     /* the picture being drawn, for skin_put */
 
-static uint16_t skin_ink(char c)
+static void skin_base(const skin_def_t *d, skin_grid_t g)
 {
-    uint16_t v;
-    switch (c) {
-    case 'K': v = RGB565(28, 28, 28); break; /* a touch above black so the outline still reads on AMOLED */
-    case 'R': v = RGB565(216, 32, 42); break;
-    case 'Y': v = RGB565(247, 200, 45); break;
-    case 'W': v = RGB565(255, 255, 255); break;
-    case 'P': v = RGB565(255, 170, 200); break; /* hearts */
-    default: v = RGB565(10, 75, 43); break;     /* G */
-    }
-    return s.face.swapped ? (uint16_t)((v >> 8) | (v << 8)) : v;
+    memset(g, 0, sizeof(skin_grid_t));
+    for (int r = 0; r < d->h; r++) memcpy(g[r], d->rows[r], d->w);
 }
 
 static void skin_put(skin_grid_t g, int r, int c, char ink) /* only on the body, never on the empty cells around it */
 {
-    if (r >= 0 && r < STRAW_H && c >= 0 && c < STRAW_W && g[r][c] != '.') g[r][c] = ink;
+    if (r >= 0 && r < skin_h && c >= 0 && c < skin_w && g[r][c] != '.') g[r][c] = ink;
 }
 
-/* the face for this moment: the plain body plus eyes, brows and mouth from the same mood shapes the round eyes use */
-static void skin_face(skin_grid_t g)
+static bool skin_asleep(void) { return s.pet.asleep || s.shown == PIP_ASLEEP; }
+
+/* the strawberry's face for this moment: eyes, brows and mouth drawn over the plain body from the same mood shapes the round eyes use */
+static void straw_face(const skin_def_t *def, skin_grid_t g)
 {
-    for (int r = 0; r < STRAW_H; r++) memcpy(g[r], strawberry[r], STRAW_W);
+    skin_base(def, g);
     shape_t sh[2];
     for (int i = 0; i < 2; i++)
         for (int j = 0; j < SHAPE_N; j++) ((float *)&sh[i])[j] = s.shape[i][j].x;
-    int gx = (int)lroundf(fmaxf(-1, fminf(1, s.look_x.x * 1.6f))), gy = (int)lroundf(fmaxf(-1, fminf(1, s.look_y.x * 1.6f))); /* a glance moves the eyes by a pixel */
-    bool dizzy = s.dizzy.x > 0.3f;
+    bool asleep = s.pet.asleep || s.shown == PIP_ASLEEP, dizzy = s.dizzy.x > 0.3f;
+    /* a glance turns the whole face a pixel (eyes and mouth together, as if the head turned) and moves the glints to that side */
+    int gx = (int)lroundf(fmaxf(-1, fminf(1, s.look_x.x * 1.6f))), gy = (int)lroundf(fmaxf(-1, fminf(1, s.look_y.x * 1.6f)));
     float smile = 0, big = 0, tilt = (sh[0].tilt + sh[1].tilt) / 2;
     for (int i = 0; i < 2; i++) {
         float open = i ? skin_open * (1 - 0.95f * skin_wink) : skin_open;
-        int c0 = (i ? 8 : 3) + gx, inner = i ? c0 - 1 : c0 + 2, outer = i ? c0 + 2 : c0 - 1, top;
+        int c0 = (i ? 8 : 3) + gx;
         smile += sh[i].smile / 2;
-        if (open < 0.45f || sh[i].h < 60) { /* blink, sleep, squeezed shut: a bar */
-            skin_put(g, 7 + gy, c0, 'K'), skin_put(g, 7 + gy, c0 + 1, 'K');
+        if (open < 0.45f || sh[i].h < 60) {
+            if (asleep && open < 0.45f) { /* asleep: peaceful closed eyes, a curve with the ends up */
+                skin_put(g, 7 + gy, c0, 'K'), skin_put(g, 7 + gy, c0 + 1, 'K');
+                skin_put(g, 6 + gy, c0 - 1, 'K'), skin_put(g, 6 + gy, c0 + 2, 'K');
+            } else { /* a blink, or squeezed shut: a bar */
+                skin_put(g, 7 + gy, c0, 'K'), skin_put(g, 7 + gy, c0 + 1, 'K');
+            }
             continue;
         }
         if (sh[i].heart > 0.5f) { /* lovestruck: a pink heart in place of each eye */
@@ -1085,71 +1235,130 @@ static void skin_face(skin_grid_t g)
             skin_put(g, 7 + gy, c0 - 1, 'K'), skin_put(g, 7 + gy, c0 + 2, 'K');
             continue;
         }
-        int rows = sh[i].h > 150 ? 3 : (sh[i].lid >= 0.25f || sh[i].h < 100) ? 1 : 2; /* wide-eyed, sleepy or plain */
-        big += rows == 3 ? 0.5f : 0;
-        int r0 = rows == 3 ? 5 + gy : rows == 2 ? 6 + gy : 7 + gy;
-        top = r0;
+        bool mad = sh[i].tilt >= 0.25f, sad = sh[i].tilt <= -0.25f;
+        bool wide = sh[i].h > 150, drowsy = (sh[i].lid >= 0.25f || sh[i].h < 100) && !mad;
+        int rows = wide ? 3 : 2, r0 = wide ? 5 + gy : 6 + gy;
+        int outer = i ? c0 + 1 : c0, inner = i ? c0 : c0 + 1, out = i ? 1 : -1; /* out: which way is the cheek */
+        big += wide ? 0.5f : 0;
+        if (mad) { /* angry: the eyes drop a row, and a slanted brow (high outside, low inside) sits above them with a gap between */
+            int r = 7 + gy;
+            for (int k = 0; k < 2; k++) skin_put(g, r + k, c0, 'K'), skin_put(g, r + k, c0 + 1, 'K');
+            skin_put(g, r - 3, outer + out, 'K'), skin_put(g, r - 2, outer, 'K'), skin_put(g, r - 2, inner, 'K');
+            continue;
+        }
         for (int r = r0; r < r0 + rows; r++) skin_put(g, r, c0, 'K'), skin_put(g, r, c0 + 1, 'K');
-        if (rows >= 2) skin_put(g, r0, c0, 'W'); /* the glint */
-        if (dizzy && rows == 2) { /* dizzy: the glint circles the eye, one way for one eye and the other way for the other */
+        if (drowsy) skin_put(g, r0, c0, 'D'), skin_put(g, r0, c0 + 1, 'D'); /* a heavy lid over the top half */
+        else skin_put(g, r0 + (gy > 0 && !wide), c0 + (gx > 0), 'W'); /* the glint sits on the side he looks to */
+        if (dizzy && !drowsy) { /* dizzy: the glint circles the eye, one way for one eye and the other way for the other */
             static const int ring[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
             int k = ((int)floorf(s.t * 6) * (i ? 1 : -1)) & 3;
-            skin_put(g, r0, c0, 'K');
+            skin_put(g, r0, c0, 'K'), skin_put(g, r0, c0 + 1, 'K'), skin_put(g, r0 + 1, c0, 'K'), skin_put(g, r0 + 1, c0 + 1, 'K');
             skin_put(g, r0 + ring[k][0], c0 + ring[k][1], 'W');
         }
-        if (fabsf(sh[i].tilt) >= 0.25f) { /* brows: the inner end down when angry, the outer end down when sad */
-            skin_put(g, top - 1, c0, 'K'), skin_put(g, top - 1, c0 + 1, 'K');
-            skin_put(g, top, sh[i].tilt > 0 ? inner : outer, 'K');
+        if (sad) { /* sad: the brow is high on the inside and droops on the outside */
+            skin_put(g, r0 - 2, inner, 'K'), skin_put(g, r0 - 1, outer, 'K'), skin_put(g, r0 - 1, outer + out, 'K');
         }
     }
-    /* mouth: a single pixel as in the picture, a smile, a frown, a flat line or an O */
-    if (smile >= 0.3f || (sh[0].heart > 0.5f)) {
-        skin_put(g, 8, 5, 'K'), skin_put(g, 9, 6, 'K'), skin_put(g, 8, 7, 'K');
-    } else if (tilt <= -0.25f) {
-        skin_put(g, 9, 5, 'K'), skin_put(g, 8, 6, 'K'), skin_put(g, 9, 7, 'K');
-    } else if (tilt >= 0.25f) {
-        skin_put(g, 8, 5, 'K'), skin_put(g, 8, 6, 'K'), skin_put(g, 8, 7, 'K');
+    /* mouth: a single pixel as in the picture, a smile, a frown, an O, or a small breathing O asleep */
+    int m = 6 + gx;
+    if (asleep) {
+        skin_put(g, 8, m, 'K');
+        if (sinf(s.t * 0.9f) > 0) skin_put(g, 9, m, 'K'); /* it breathes */
+    } else if (smile >= 0.3f || sh[0].heart > 0.5f) {
+        skin_put(g, 8, m - 1, 'K'), skin_put(g, 9, m, 'K'), skin_put(g, 8, m + 1, 'K');
+    } else if (fabsf(tilt) >= 0.25f) { /* angry or sad: a frown */
+        skin_put(g, 9, m - 1, 'K'), skin_put(g, 8, m, 'K'), skin_put(g, 9, m + 1, 'K');
     } else if (big >= 0.5f) {
-        skin_put(g, 8, 6, 'K'), skin_put(g, 9, 6, 'K');
+        skin_put(g, 8, m, 'K'), skin_put(g, 9, m, 'K');
     } else {
-        skin_put(g, 7, 6, 'K');
+        skin_put(g, 7, m, 'K');
     }
 }
 
-static void skin_pose_now(skin_pose_t *p)
+/* the kiwi's eye: a 2x2 white with a pupil that follows the gaze; a slit when it blinks or sleeps */
+static void kiwi_face(const skin_def_t *d, skin_grid_t g)
 {
-    bool asleep = s.pet.asleep || s.shown == PIP_ASLEEP;
+    skin_base(d, g);
+    if (skin_open < 0.45f || skin_asleep()) {
+        skin_put(g, 6, 21, 'a'), skin_put(g, 6, 22, 'a');
+        skin_put(g, 7, 21, 'b'), skin_put(g, 7, 22, 'b');
+    } else {
+        skin_put(g, 7, 22, 'f'); /* the picture has the pupil low and to the right; it goes where he looks */
+        skin_put(g, s.look_y.x < -0.3f ? 6 : 7, s.look_x.x < -0.3f ? 21 : 22, 'g');
+    }
+}
+
+/* the banana cat's eyes close when it blinks, sleeps or is pleased: the face colour over them and a dark line */
+static void cat_face(const skin_def_t *d, skin_grid_t g)
+{
+    skin_base(d, g);
+    shape_t sh;
+    for (int j = 0; j < SHAPE_N; j++) ((float *)&sh)[j] = s.shape[0][j].x;
+    if (skin_open >= 0.45f && !skin_asleep() && sh.smile < 0.3f) return;
+    for (int r = 28; r <= 30; r++) {
+        for (int c = 2; c <= 5; c++) skin_put(g, r, c, 'e');
+        for (int c = 11; c <= 15; c++) skin_put(g, r, c, 'e');
+    }
+    for (int c = 2; c <= 5; c++) skin_put(g, 29, c, 'd');
+    for (int c = 11; c <= 15; c++) skin_put(g, 29, c, 'd');
+}
+
+static const skin_def_t skin_defs[PIP_SKIN_COUNT] = {
+    [0] = {0},
+    [1] = {straw_rows, 13, 14, 27, straw_pal, false, 0, 0, straw_face},
+    [2] = {kiwi_rows, 32, 36, 11, kiwi_pal, true, 0.05f, 0.14f, kiwi_face},
+    [3] = {cat_rows, 27, 59, 7, cat_pal, true, 0.07f, 0, cat_face},
+};
+
+static uint16_t skin_ink(const skin_def_t *d, char c)
+{
+    uint32_t rgb = d->pal[(c | 0x20) - 'a'];
+    uint16_t v = RGB565((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    return s.face.swapped ? (uint16_t)((v >> 8) | (v << 8)) : v;
+}
+
+static void skin_pose_now(const skin_def_t *d, skin_pose_t *p)
+{
+    bool asleep = skin_asleep();
     float breath = sinf(s.t * (asleep ? 0.9f : 1.6f));
     float swing = sinf(s.t * 13); /* yes / no */
     float hy = s.head_yaw.x + s.wag.x * swing, hp = s.head_pitch.x + s.nod.x * swing;
     float hr = s.head_roll.x + sinf(s.t * 9) * s.dizzy.x * 0.12f; /* dizzy: it sways from side to side */
     float sq = fmaxf(-0.5f, fminf(0.5f, s.squash.x));
-    float trem = fmaxf(s.tremble.x, 0);
+    float trem = fmaxf(s.tremble.x, 0), hop = 0;
+    if (!asleep && d->sway > 0) { /* a waddle: it leans to one foot, then the other, and hops a little on each step */
+        float step = sinf(s.t * 3.0f);
+        hr += d->sway * step, hop = -fabsf(step) * 4;
+    }
+    if (!asleep && d->peck > 0) hr += d->peck * powf(fmaxf(0, sinf(s.t * 1.3f)), 8); /* now and then it dips forward to peck */
     p->x = (int)lroundf(fmaxf(-45, fminf(45, hy * 40)) + frand(-1, 1) * trem * 1.5f);
-    p->y = (int)lroundf(fmaxf(-25, fminf(25, hp * 50)) + breath * (asleep ? 5.0f : 3.0f) + frand(-1, 1) * trem * 1.5f);
-    p->sy = (int)lroundf(100 * (1 + 0.3f * sq) * (1 + 0.015f * breath)); /* squash: shorter and wider, then the stretch */
+    p->y = (int)lroundf(fmaxf(-25, fminf(25, hp * 50)) + breath * (asleep ? 5.0f : 3.0f) + hop + frand(-1, 1) * trem * 1.5f);
+    int tall = 100 * (SCR - 6) / (d->h * d->cell); /* never taller than the screen */
+    p->sy = LV_MIN((int)lroundf(100 * (1 + 0.3f * sq) * (1 + 0.015f * breath)), LV_MAX(tall, 100)); /* squash: shorter and wider, then the stretch */
     p->sx = (int)lroundf(100 * (1 - 0.18f * sq) * (1 - 0.01f * breath));
     p->lean = (int)lroundf(100 * fmaxf(-0.4f, fminf(0.4f, hr)));
 }
 
 /* paints the body in this pose: wipes where it was, draws where it is, and tells LVGL both boxes */
-static void skin_draw(uint16_t *b, const skin_pose_t *k, skin_grid_t g)
+static void skin_draw(const skin_def_t *d, uint16_t *b, const skin_pose_t *k, skin_grid_t g)
 {
-    const float cw = CELL * k->sx / 100.0f, ch = CELL * k->sy / 100.0f;
-    const float x0 = SCR / 2 - STRAW_W * cw / 2 + k->x, y0 = SCR / 2 - STRAW_H * ch / 2 + k->y;
+    const float cw = d->cell * k->sx / 100.0f, ch = d->cell * k->sy / 100.0f;
+    const float x0 = SCR / 2 - d->w * cw / 2 + k->x;
+    const float y0 = d->feet ? SCR / 2 + d->h * d->cell / 2 + k->y - d->h * ch : SCR / 2 - d->h * ch / 2 + k->y; /* feet stay on the ground */
     const face_rect_t old = skin_box;
     for (int y = LV_MAX(old.y1, 0); y <= LV_MIN(old.y2, SCR - 1); y++)
         if (old.x2 >= old.x1) memset(&b[y * SCR + LV_MAX(old.x1, 0)], 0, (size_t)(LV_MIN(old.x2, SCR - 1) - LV_MAX(old.x1, 0) + 1) * sizeof *b);
     face_rect_t box = {SCR, SCR, -1, -1};
-    for (int r = 0; r < STRAW_H; r++) {
+    for (int r = 0; r < d->h; r++) {
         int ya = LV_MAX((int)lroundf(y0 + r * ch), 0), yb = LV_MIN((int)lroundf(y0 + (r + 1) * ch), SCR); /* shared edges: no gaps */
-        float lean = -(k->lean / 100.0f) * ((r + 0.5f) - STRAW_H / 2.0f) * ch; /* the top leans one way, the bottom the other */
-        for (int c = 0; c < STRAW_W; c++) {
+        float lean = d->feet ? (k->lean / 100.0f) * (d->h - (r + 0.5f)) * ch              /* from the ground: the top leans, the feet stay */
+                             : -(k->lean / 100.0f) * ((r + 0.5f) - d->h / 2.0f) * ch;     /* from the middle: the top one way, the bottom the other */
+        for (int c = 0; c < d->w; c++) {
             char ink = g[r][c];
-            if (ink == '.') continue;
+            if (ink == '.' || !ink) continue;
             int xa = LV_MAX((int)lroundf(x0 + lean + c * cw), 0), xb = LV_MIN((int)lroundf(x0 + lean + (c + 1) * cw), SCR);
             if (xb <= xa || yb <= ya) continue;
-            uint16_t v = skin_ink(ink);
+            uint16_t v = skin_ink(d, ink);
             for (int y = ya; y < yb; y++)
                 for (int x = xa; x < xb; x++) b[y * SCR + x] = v;
             box.x1 = LV_MIN(box.x1, xa), box.y1 = LV_MIN(box.y1, ya), box.x2 = LV_MAX(box.x2, xb - 1), box.y2 = LV_MAX(box.y2, yb - 1);
@@ -1168,13 +1377,15 @@ static void skin_draw(uint16_t *b, const skin_pose_t *k, skin_grid_t g)
 static void skin_frame(void)
 {
     if (!skin_fresh && lv_tick_elaps(s.last_draw) < (s.eco ? ECO_FRAME_MS : 33)) return; /* about 30 frames a second */
+    const skin_def_t *d = &skin_defs[skin_shown];
     skin_pose_t k;
     skin_grid_t g;
-    skin_pose_now(&k);
-    skin_face(g);
+    skin_w = d->w, skin_h = d->h;
+    skin_pose_now(d, &k);
+    d->face(d, g);
     if (!skin_fresh && !memcmp(&k, &skin_last, sizeof k) && !memcmp(g, skin_grid_last, sizeof g)) return; /* nothing moved */
     s.last_draw = lv_tick_get();
-    skin_draw((uint16_t *)s.buf->data, &k, g);
+    skin_draw(d, (uint16_t *)s.buf->data, &k, g);
     skin_last = k;
     memcpy(skin_grid_last, g, sizeof g);
     skin_fresh = false;
