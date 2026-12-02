@@ -1008,8 +1008,8 @@ static void tick_cb(lv_timer_t *t)
    shivers and breathes with them (a skin that stands on its feet leans from the ground, and waddles or pecks a little on its
    own), and its eyes follow the same blink, sleep and gaze. Add a skin: a picture (letters a..z are palette entries, . is clear),
    its palette, a face function, a line in skin_defs and one more in PIP_SKIN_COUNT (pip.h). */
-#define SKIN_MAXW 33
-#define SKIN_MAXH 60
+#define SKIN_MAXW 36
+#define SKIN_MAXH 70
 typedef char skin_grid_t[SKIN_MAXH][SKIN_MAXW];
 typedef struct skin_def {
     const char *const *rows;
@@ -1178,6 +1178,104 @@ static const uint32_t cat_pal[26] = {
     ['p' - 'a'] = 0xFFFFFF
 };
 
+/* ---- 4: the Knorr Cabuk Mac & Cheese box (picture colours by letter) ---- */
+static const char *const knorr_rows[70] = {
+    "....................................",
+    ".vappppaaaaaaaaaaaaaaaaaaaaaaaaaaav.",
+    "vbpgggprprrrrrrrrrakkkkkkkkkkkkkkkkv",
+    "vkgggggrrrrrrrrrrrrjkkkkkkkkkkkkkkkv",
+    "vpgggggriiiiiiiiiaajkkkkkkkkkkkkkkpv",
+    "vpggggiacccccccccaajkkkkkkkkkkkkkkpv",
+    "vpgggiccccccccccaaajkkkkkkkkkkkkkkpv",
+    "vaggicqqcqcccccccaajkkkkkkkkkkkkkkiv",
+    "vakgiccqccqcccqcqaakkkkkkkkkkkkkkkav",
+    "vakkiccqccccqqccqccvkkkkkkkkkkkkkkav",
+    "vakkicccqccccccccbcqqkkkkkkkkkkkkkav",
+    "vakkiccccccccccccqqqqqkkkkkkkkkkkkav",
+    "vakkicccqrrqqqqqqqqqqqqkkkkkkkkkkkrv",
+    "vakkiqqqqqqqqqqrqqiqqqqqkkkkkkkkkkvv",
+    "vakkqqqqqgqqggqrqqirqqqqqkkkkkkkkvqv",
+    "vakqqgrgqggqgrqrqqrrqqqqvkkkkkkkkhhv",
+    "vavqqgqqqqgqggqrqqiqqqqgkkkkkkkkhqvv",
+    "vavqqgqqgggqqgqgrqiqqqvkvvvkkkkhhqvv",
+    "vavqqgqggqgqgqqqqqqqqvkvleevvvhsnqvv",
+    "vavqqqgqqqqqqqeeeevqvvvlloeeodvsfqvv",
+    "vavqqqgqdddddvvvvevvvdloouueeovqvvvv",
+    "vavqqqqvdvvvvvvdeevgoooeeoouuevvqvdv",
+    "vavqqqvvddddvvvvvvgvooeelootuouvvuev",
+    "vakqqvkkvvvkjgggkkbvooeoouotuoevudev",
+    "vakkvkkkkkkkkkgkcvedoeeoooeeeevuluuv",
+    "vakkkkkkkkkkkkkcvloeueuodeeetvuloeev",
+    "vakkkkkkkkkkkkjvoeuudttoddtuuuloeeuv",
+    "vakkkkkkkkkkvcvdlouloutootodeoeeettv",
+    "vakkkkkkkkkvjveuoueouuooeeoeluuoodov",
+    "vbkkkkkkkkvcvdelouleulooodloooouedlv",
+    "vakkkkkkkvcveoooueolloeuuulouedltouv",
+    "vakkkkkkkvjvloedoooodeloulouoeuooudv",
+    "vakkkvvvvavooudldueduloouoeeoeoodldv",
+    "vakkoduevjjvlooodoouulotooetodeuuoov",
+    "vavdueeevjjloooduoooloeuelouuoetdojv",
+    "vveuoudevavoouddeouoeulouuoeulduurpv",
+    "veeuuuettvcveutuoouueloooduuloeujajv",
+    "voeuuuttlmvjeuoooutuoodtoouoovejjjjv",
+    "voesuuuqlmvrivooutoooetttouujajjjjjv",
+    "voeevslllmmrrappjvvsttuvaacjjjjjjjjv",
+    "voveeeetlmtvrirrpqqvaaacijjjjjjjjjjv",
+    "voeeeeeeeqeeqqrrqqqjiiiiiijjjjjvjjjv",
+    "voeqeeqeqqeeqerrqqqqiiiiijjjjjvvvjjv",
+    "voeqeqqeqqqeqeerqqqqrriiijjjjoduevvv",
+    "voeqqqqequqeqeeeqqqqriiijjjjoeuuueev",
+    "voeqqqqeqqqeqqeeeqqiviiijjjveuuuuuuv",
+    "voeqquqqqeqeqqeeeeqeqqqvvvvduduuuutv",
+    "voeqeeqeeeeeeeqqeqqqqueeeeveuudutttv",
+    "voeeeeeqeqeqqeqeqqeeqqeeeeseuuttsstv",
+    "voeqqqeqeqeqeeqqeqqeqqeeeeevvulmmltv",
+    "voeqeeeqqqqqqeqeeeqqqeeeeeeeetqqmmtv",
+    "vouqeeeqqqqqeeqeeqqqqqqeeeevetllmmtv",
+    "voqqeeeqeqqqqeqqeqqeeeeeeeeeeutlmtuv",
+    "voeqqqeqeqequeeeeeeeeeqeeeeeeeeeeeev",
+    "voeeqeeeeeeeeeeeeqeeeeeeeeeeeeeeeeev",
+    "voeeeeqeqeqqqqqqqqeeeqeqqeeeeevvvvfv",
+    "voeqqeqqqqeeqqqqqqeeeqqqeeevvvffffnv",
+    "voeqqeqqqqqqqqqqqqqqeeeeeevfffffffnv",
+    "voeqqeqqquqeqeeeeeeeeeeeevffffffffnv",
+    "vodqqeeeeeeeeeeeeveeeeeeevfffffffsnv",
+    "vfvdeeeeeeeeeeevsnsooeeevffffffssffv",
+    "vnfvoeeeeeeeevsfffffvvvfffffsffffffv",
+    "vffffvtulllvvvfffffffffffdfdvvdffffv",
+    "vfsfffvqqqmmlmvfffffvffddddddvdsfsfv",
+    "vffsfffqqqqqqqvfffvvvvsddvdvvvvssfnv",
+    "vnssffffvvqqqvffffvsvsvddvdddvdssfnv",
+    "vfssfffffsvvvsffffsdvevdvdsvvvssssnv",
+    "vffsssfsvvvddvvssffsevssssffsfssssfv",
+    "vnfsffffsssssssffsfffsssfffsssssssnv",
+    ".vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv."
+};
+static const uint32_t knorr_pal[26] = {
+    ['a' - 'a'] = 0x01AC38,
+    ['b' - 'a'] = 0x02691D,
+    ['c' - 'a'] = 0x028928,
+    ['d' - 'a'] = 0xFBB204,
+    ['e' - 'a'] = 0xFB9C03,
+    ['f' - 'a'] = 0x2E2E2E,
+    ['g' - 'a'] = 0x025217,
+    ['h' - 'a'] = 0x9DA89F,
+    ['i' - 'a'] = 0x013A0E,
+    ['j' - 'a'] = 0x012908,
+    ['k' - 'a'] = 0x015A1C,
+    ['l' - 'a'] = 0xFCE78A,
+    ['m' - 'a'] = 0xDCA152,
+    ['n' - 'a'] = 0x545A55,
+    ['o' - 'a'] = 0xFDCD08,
+    ['p' - 'a'] = 0x07C549,
+    ['q' - 'a'] = 0xFBFAF9,
+    ['r' - 'a'] = 0x024814,
+    ['s' - 'a'] = 0x241E19,
+    ['t' - 'a'] = 0xA24302,
+    ['u' - 'a'] = 0xE67403,
+    ['v' - 'a'] = 0x040702
+};
+
 typedef struct { int x, y, sx, sy, lean; } skin_pose_t; /* whole units: an unchanged pose is not drawn again */
 static int skin_want, skin_shown;
 static skin_pose_t skin_last;
@@ -1303,11 +1401,15 @@ static void cat_face(const skin_def_t *d, skin_grid_t g)
     for (int c = 11; c <= 15; c++) skin_put(g, 29, c, 'd');
 }
 
+/* a skin with nothing to blink: just the picture */
+static void plain_face(const skin_def_t *d, skin_grid_t g) { skin_base(d, g); }
+
 static const skin_def_t skin_defs[PIP_SKIN_COUNT] = {
     [0] = {0},
     [1] = {straw_rows, 13, 14, 27, straw_pal, false, 0, 0, straw_face},
-    [2] = {kiwi_rows, 32, 36, 11, kiwi_pal, true, 0.05f, 0.14f, kiwi_face},
-    [3] = {cat_rows, 27, 59, 7, cat_pal, true, 0.07f, 0, cat_face},
+    [2] = {kiwi_rows, 32, 36, 11, kiwi_pal, true, 0.08f, 0.22f, kiwi_face},
+    [3] = {cat_rows, 27, 59, 7, cat_pal, true, 0.10f, 0, cat_face},
+    [4] = {knorr_rows, 36, 70, 6, knorr_pal, true, 0.08f, 0, plain_face},
 };
 
 static uint16_t skin_ink(const skin_def_t *d, char c)
@@ -1351,7 +1453,7 @@ static void skin_draw(const skin_def_t *d, uint16_t *b, const skin_pose_t *k, sk
     face_rect_t box = {SCR, SCR, -1, -1};
     for (int r = 0; r < d->h; r++) {
         int ya = LV_MAX((int)lroundf(y0 + r * ch), 0), yb = LV_MIN((int)lroundf(y0 + (r + 1) * ch), SCR); /* shared edges: no gaps */
-        float lean = d->feet ? (k->lean / 100.0f) * (d->h - (r + 0.5f)) * ch              /* from the ground: the top leans, the feet stay */
+        float lean = d->feet ? (k->lean / 100.0f) * 0.5f * (d->h - (r + 0.5f)) * ch       /* from the ground: the top leans, the feet stay (half as far: the arc is twice as long) */
                              : -(k->lean / 100.0f) * ((r + 0.5f) - d->h / 2.0f) * ch;     /* from the middle: the top one way, the bottom the other */
         for (int c = 0; c < d->w; c++) {
             char ink = g[r][c];
