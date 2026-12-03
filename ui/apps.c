@@ -1494,7 +1494,7 @@ static void skin_pick(lv_event_t *e)
 }
 static const char *skin_name(void)
 {
-    static const char *const names[PIP_SKIN_COUNT] = {"лицо: пип", "лицо: клубничка", "лицо: киви", "лицо: банан", "лицо: макарошки"};
+    static const char *const names[PIP_SKIN_COUNT] = {"лицо: пип", "лицо: клубничка", "лицо: киви", "лицо: банан", "лицо: макарошки", "лицо: лилии"};
     return names[pip_skin_get()];
 }
 

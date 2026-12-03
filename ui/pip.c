@@ -1008,7 +1008,7 @@ static void tick_cb(lv_timer_t *t)
    shivers and breathes with them (a skin that stands on its feet leans from the ground, and waddles or pecks a little on its
    own), and its eyes follow the same blink, sleep and gaze. Add a skin: a picture (letters a..z are palette entries, . is clear),
    its palette, a face function, a line in skin_defs and one more in PIP_SKIN_COUNT (pip.h). */
-#define SKIN_MAXW 36
+#define SKIN_MAXW 56
 #define SKIN_MAXH 70
 typedef char skin_grid_t[SKIN_MAXH][SKIN_MAXW];
 typedef struct skin_def {
@@ -1016,7 +1016,7 @@ typedef struct skin_def {
     int w, h, cell;      /* the picture's size in its own pixels, and one pixel in screen pixels */
     const uint32_t *pal; /* 0xRRGGBB for the letters a..z (either case) */
     bool feet;           /* stands on its feet: it leans from the ground up, not from the middle */
-    float sway, peck;    /* idle life: a waddle (how far it leans from side to side), a peck (how far it dips forward) */
+    float sway, sway_rate, hop, peck; /* idle life: a sway or waddle (how far it leans, how fast, how much it hops with each step) and a peck (how far it dips forward) */
     void (*face)(const struct skin_def *, skin_grid_t);
 } skin_def_t;
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
@@ -1276,7 +1276,106 @@ static const uint32_t knorr_pal[26] = {
     ['v' - 'a'] = 0x040702
 };
 
-typedef struct { int x, y, sx, sy, lean; } skin_pose_t; /* whole units: an unchanged pose is not drawn again */
+/* ---- 5: the lilies (picture colours by letter; x, y, z: dew) ---- */
+static const char *const lily_rows[68] = {
+    "................................c.......................",
+    "...............cc..............klc......................",
+    "................ek.............nlc......................",
+    "................cgec..........knlc......................",
+    ".................enee.........nnec......................",
+    ".................cneee.......cnsec......................",
+    ".............a...keneec.....keneee...kc.................",
+    ".............ja..cennegc....ceneoe...ec.................",
+    "..........aaaata..oenlgc....ceeloc..nlc.................",
+    "..........aiaaqak.connggc...eeeeoc.knlc.................",
+    "..........adbadkc..cgnngc...eeesc.knleo.................",
+    ".........ccjjafcn..cggnlg...ello..nngeo.................",
+    "..........enjtkesc..cggnoc.keloc.cnlgec...............cc",
+    "..........cnctkelo...cgnlc.csoc..nnogoc...aaa......kceec",
+    "..........cgnkknooc...cces.coo..cnlgloc..abba....keeeec.",
+    "...........cgnknooc.....kc.cc...gngelo..abbqa...eeggee..",
+    "............goelooc.......cgc...elggok.abbfqa.keeggee...",
+    "............cgeecoo.......cgc..kelglo.abbffiaksegggec...",
+    ".............kgecloc......cgc..celgoc.abbfiqacgegcgc....",
+    "...cccec...abaageloc......cgc.aaalllk.bbjfifacglllc.....",
+    "...kneeggcabbbaakllc......coc.fbbbaaaabhffifhalll....aa.",
+    "....cnlggoabjbbbacoc......aaa.brfffbbabqffifialaaaaaabba",
+    "....kneeggabbrbbbbck....aabba.afjfffhbabffdfiaabbrhiqjba",
+    ".....knegllbbffbbbac...abbfjbaabdrdffbabfriffabffffdqba.",
+    "......ceggcabfffbbba.abbfffba..bhddiidabfjffabiidddiqba.",
+    "........cecabffrrbbaabbqffrha..abqiiiihadjmmqdiijiifba..",
+    "...........abffrfqbabbqffrhaa..kahiiriiaqjimrjjiiafba...",
+    "............bbfrjfhabffrtfhac.kosahfaaaaapmppbaaahaa....",
+    "....aaaaaaaaabfdffhaffiifhaeckeelcabbbqpppmmppibbaa.....",
+    ".aaabbbbbfbbaaddrdhafdrffiaececekabfjddddpmmmmtfbba.....",
+    ".abrdqddfffdhahdrfamriifhacgec..abdddjddqqmprppffbba....",
+    "..abbddddddddhaqrppmiiaaa.cec..abbddjfffqapahddmdfbba...",
+    "..abbfddjjiidmmampmahbbbbaao...ahhjfffhaajmfaqddjdfbba..",
+    "...abbdfiddjjjpmmmhdddfffbbaa.abbhffhhaairffabhfdfiqbb..",
+    "....abbfffddappmmpjjjddddfbbb.aaabbbaaaidrfffaabhfirrba.",
+    ".....aabbhaadpimmmmpddjdddjbbbaaoc....abddjff..aabbbbbba",
+    "........aabbddpmpmjppdddddffbbasc....kaaddjff....aaaaaa.",
+    ".........bbddpdipqjabhhdddjrfbagc....ccahdddq...........",
+    "........abqdjddqmhddaaabbbqhhaag....cec.aqdqa...........",
+    ".......abhddjdfamhdjdhaaaaaaakgc....gg..abrha...........",
+    ".......abfdjdhbabqddddha.osabba....kgl.aaaqaacccnc......",
+    ".......bbfjfjba.ahddjdfakokajjbaa..ccaabddaaagggennc....",
+    "......abdrfbba..abfdjdhaeo.aqdqbbacoabbffffacllellnnc...",
+    "......bfrqbba....ahdjdbaec.abdfdbbaabbqdffhassegggcnnk..",
+    ".....abrbaa......abfjdakec.abjddfhabbfddjqakggckkck.cnc.",
+    "......aaa......cckbijba.ec..ahdjdbabddddfha..........cc.",
+    "............cgggglabfa..gc.kabiiddahddddfba.............",
+    "..........keggggolkbha..ck.gsaqitdafdiijba..............",
+    ".........eeggllogocaak.aabaaaaabtiamjibbaa..............",
+    "........eecggglggcelcaabbbbbhhhaatppiaabbbbaa...........",
+    ".......ceggglgggeeeoabbhhhhdfddippmpaamddffbbaa.........",
+    "......keggggggeeeeck.abrdddjjjjrtrpmpmmjiiiffbbaa.......",
+    ".....ceggcggeeeeec...aabbbddddddmtmmppiiiirfffqbba......",
+    "....ceggcggeeeeec......aabbbhbhhpmmmmmpdddddriiibb......",
+    "...ceggcgeeeleec.......cskaaaaaatdpppippbhhhdhhbaa......",
+    "..kecgggeeeleec........cec..ahiijmpfpjihaaabbba.........",
+    "..eglggeeegeek.........cec..hhdjdmbfmmdrba.aa...........",
+    ".ceggggeeeec...........cec..hdjddbabddjdbba.............",
+    ".egggeeecc.............cec..hdjdqbabhdddfba.............",
+    "cegeec.................cec..hddfha.abfddfba.............",
+    "cccc...................cec.adidha...abfjfba.............",
+    ".......................cec.ahiha....aahffha.............",
+    ".......................ee..adba......abhiba.............",
+    ".......................eg...aba.......aabba.............",
+    "......................kec....a..........aa..............",
+    "......................ce................................",
+    "......................cc................................",
+    "......................ck................................"
+};
+static const uint32_t lily_pal[26] = {
+    ['a' - 'a'] = 0xDC055A,
+    ['b' - 'a'] = 0xFDD9EC,
+    ['c' - 'a'] = 0x021612,
+    ['d' - 'a'] = 0xFC9DC8,
+    ['e' - 'a'] = 0x018C49,
+    ['f' - 'a'] = 0xFCAAD1,
+    ['g' - 'a'] = 0x016D42,
+    ['h' - 'a'] = 0xFDC7E3,
+    ['i' - 'a'] = 0xFC8CBD,
+    ['j' - 'a'] = 0xFB5197,
+    ['k' - 'a'] = 0x020B0A,
+    ['l' - 'a'] = 0x01221B,
+    ['m' - 'a'] = 0x9A0C23,
+    ['n' - 'a'] = 0x02B467,
+    ['o' - 'a'] = 0x015338,
+    ['p' - 'a'] = 0xF5890E,
+    ['q' - 'a'] = 0xFCBADB,
+    ['r' - 'a'] = 0xFB6BA7,
+    ['s' - 'a'] = 0x013A28,
+    ['t' - 'a'] = 0xF22A7A,
+    ['x' - 'a'] = 0xFFFFFF,
+    ['y' - 'a'] = 0xBEE1FA,
+    ['z' - 'a'] = 0x5FA5E1
+};
+#define LILY_DEW 16
+static const uint8_t lily_dew[LILY_DEW][2] = {{43, 36}, {31, 3}, {14, 42}, {24, 23}, {61, 28}, {32, 51}, {42, 18}, {28, 37}, {52, 47}, {22, 11}, {62, 40}, {35, 27}, {49, 27}, {41, 7}, {22, 50}, {20, 32}}; /* where the dew sits, as {row, column} of a 2x2 drop, in the order it appears */
+
+typedef struct { int x, y, sx, sy, lean; } skin_pose_t; /* whole units: an unchanged pose is not drawn again. lean: how far the far end of the picture shifts, in hundredths of a picture pixel */
 static int skin_want, skin_shown;
 static skin_pose_t skin_last;
 static skin_grid_t skin_grid_last;
@@ -1401,15 +1500,40 @@ static void cat_face(const skin_def_t *d, skin_grid_t g)
     for (int c = 11; c <= 15; c++) skin_put(g, 29, c, 'd');
 }
 
+/* dew: it gathers on the petals while the rain effect is up (Pip is gloomy) and dries off slowly after */
+static float skin_wet, skin_prev_t;
+static void skin_weather(void)
+{
+    float dt = s.t - skin_prev_t;
+    skin_prev_t = s.t;
+    if (dt < 0 || dt > 1) dt = 0.033f;
+    skin_wet += (s.fx_shown == FX_RAIN ? 0.25f : -0.06f) * dt;
+    skin_wet = fmaxf(0, fminf(1, skin_wet));
+}
+
+/* the lilies: no eyes, no blinking; when it rains, drops of dew appear on the petals one by one and glint */
+static void lily_face(const skin_def_t *d, skin_grid_t g)
+{
+    skin_base(d, g);
+    int shown = (int)(skin_wet * (LILY_DEW + 0.99f));
+    for (int i = 0; i < shown && i < LILY_DEW; i++) {
+        int r = lily_dew[i][0], c = lily_dew[i][1];
+        bool glint = sinf(s.t * 2.2f + i * 1.7f) > 0.75f; /* now and then a drop catches the light */
+        skin_put(g, r, c, glint ? 'y' : 'x'), skin_put(g, r, c + 1, 'y');
+        skin_put(g, r + 1, c, 'y'), skin_put(g, r + 1, c + 1, 'z');
+    }
+}
+
 /* a skin with nothing to blink: just the picture */
 static void plain_face(const skin_def_t *d, skin_grid_t g) { skin_base(d, g); }
 
 static const skin_def_t skin_defs[PIP_SKIN_COUNT] = {
     [0] = {0},
-    [1] = {straw_rows, 13, 14, 27, straw_pal, false, 0, 0, straw_face},
-    [2] = {kiwi_rows, 32, 36, 11, kiwi_pal, true, 0.08f, 0.22f, kiwi_face},
-    [3] = {cat_rows, 27, 59, 7, cat_pal, true, 0.10f, 0, cat_face},
-    [4] = {knorr_rows, 36, 70, 6, knorr_pal, true, 0.08f, 0, plain_face},
+    [1] = {.rows = straw_rows, .w = 13, .h = 14, .cell = 27, .pal = straw_pal, .face = straw_face},
+    [2] = {.rows = kiwi_rows, .w = 32, .h = 36, .cell = 11, .pal = kiwi_pal, .feet = true, .sway = 0.08f, .sway_rate = 3.0f, .hop = 4, .peck = 0.22f, .face = kiwi_face},
+    [3] = {.rows = cat_rows, .w = 27, .h = 59, .cell = 7, .pal = cat_pal, .feet = true, .sway = 0.10f, .sway_rate = 3.0f, .hop = 4, .face = cat_face},
+    [4] = {.rows = knorr_rows, .w = 36, .h = 70, .cell = 6, .pal = knorr_pal, .feet = true, .sway = 0.08f, .sway_rate = 3.0f, .hop = 4, .face = plain_face},
+    [5] = {.rows = lily_rows, .w = 56, .h = 68, .cell = 6, .pal = lily_pal, .feet = true, .sway = 0.05f, .sway_rate = 1.2f, .face = lily_face},
 };
 
 static uint16_t skin_ink(const skin_def_t *d, char c)
@@ -1428,9 +1552,9 @@ static void skin_pose_now(const skin_def_t *d, skin_pose_t *p)
     float hr = s.head_roll.x + sinf(s.t * 9) * s.dizzy.x * 0.12f; /* dizzy: it sways from side to side */
     float sq = fmaxf(-0.5f, fminf(0.5f, s.squash.x));
     float trem = fmaxf(s.tremble.x, 0), hop = 0;
-    if (!asleep && d->sway > 0) { /* a waddle: it leans to one foot, then the other, and hops a little on each step */
-        float step = sinf(s.t * 3.0f);
-        hr += d->sway * step, hop = -fabsf(step) * 4;
+    if (!asleep && d->sway > 0) { /* a sway or a waddle: it leans one way, then the other, and may hop a little on each step */
+        float step = sinf(s.t * d->sway_rate);
+        hr += d->sway * step, hop = -fabsf(step) * d->hop;
     }
     if (!asleep && d->peck > 0) hr += d->peck * powf(fmaxf(0, sinf(s.t * 1.3f)), 8); /* now and then it dips forward to peck */
     p->x = (int)lroundf(fmaxf(-45, fminf(45, hy * 40)) + frand(-1, 1) * trem * 1.5f);
@@ -1438,7 +1562,8 @@ static void skin_pose_now(const skin_def_t *d, skin_pose_t *p)
     int tall = 100 * (SCR - 6) / (d->h * d->cell); /* never taller than the screen */
     p->sy = LV_MIN((int)lroundf(100 * (1 + 0.3f * sq) * (1 + 0.015f * breath)), LV_MAX(tall, 100)); /* squash: shorter and wider, then the stretch */
     p->sx = (int)lroundf(100 * (1 - 0.18f * sq) * (1 - 0.01f * breath));
-    p->lean = (int)lroundf(100 * fmaxf(-0.4f, fminf(0.4f, hr)));
+    float cap = d->feet ? 2.0f : 1.0f; /* the far end never shifts more than two picture pixels (one for a body that leans from the middle): a lean stays a lean */
+    p->lean = (int)lroundf(100 * fmaxf(-cap, fminf(cap, hr * d->h * 0.5f)));
 }
 
 /* paints the body in this pose: wipes where it was, draws where it is, and tells LVGL both boxes */
@@ -1453,8 +1578,9 @@ static void skin_draw(const skin_def_t *d, uint16_t *b, const skin_pose_t *k, sk
     face_rect_t box = {SCR, SCR, -1, -1};
     for (int r = 0; r < d->h; r++) {
         int ya = LV_MAX((int)lroundf(y0 + r * ch), 0), yb = LV_MIN((int)lroundf(y0 + (r + 1) * ch), SCR); /* shared edges: no gaps */
-        float lean = d->feet ? (k->lean / 100.0f) * 0.5f * (d->h - (r + 0.5f)) * ch       /* from the ground: the top leans, the feet stay (half as far: the arc is twice as long) */
-                             : -(k->lean / 100.0f) * ((r + 0.5f) - d->h / 2.0f) * ch;     /* from the middle: the top one way, the bottom the other */
+        /* a lean moves whole rows by whole picture pixels (0 at the pivot, most at the far end), so the picture keeps clean pixel edges and is never smeared */
+        float frac = d->feet ? (d->h - (r + 0.5f)) / d->h : ((d->h / 2.0f) - (r + 0.5f)) / (d->h / 2.0f);
+        float lean = lroundf(k->lean / 100.0f * frac) * cw;
         for (int c = 0; c < d->w; c++) {
             char ink = g[r][c];
             if (ink == '.' || !ink) continue;
@@ -1478,6 +1604,7 @@ static void skin_draw(const skin_def_t *d, uint16_t *b, const skin_pose_t *k, sk
 /* each frame while a skin is up: pose and face from the live springs, and draw only if either changed */
 static void skin_frame(void)
 {
+    skin_weather();
     if (!skin_fresh && lv_tick_elaps(s.last_draw) < (s.eco ? ECO_FRAME_MS : 33)) return; /* about 30 frames a second */
     const skin_def_t *d = &skin_defs[skin_shown];
     skin_pose_t k;
